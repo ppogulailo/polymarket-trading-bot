@@ -6,7 +6,9 @@ pushes every order through a pre-trade risk layer, and executes against a paper
 exchange. A seeded simulator stress-tests the whole stack and produces reports
 that anyone can reproduce bit for bit.
 
-**Status:** simulation and paper trading on live data. Live order execution is
+![Dashboard](docs/dashboard.png)
+
+**Status:** simulation and paper trading on live data, with a local web dashboard. Live order execution is
 deliberately gated off (see [Going live](#going-live)).
 
 > The bundled strategy is a placeholder used to exercise the pipeline. Nothing
@@ -56,15 +58,32 @@ pytest -q                          # full test suite (unit + scenario + live-pip
 pmbot simulate --seed 42           # stress scenarios -> reports/simulation_seed42.md
 pmbot markets --limit 10           # most liquid live markets and their token IDs
 pmbot book <TOKEN_ID>              # live order book
-pmbot --config config/config.example.yaml paper --minutes 30   # paper trade on live data
+pmbot --config config/demo.yaml paper   # paper trade on live data + dashboard at http://localhost:8050
+pmbot replay --scenario crash           # watch a stress scenario play out live in the dashboard
 ```
+
+## Dashboard
+
+`pmbot paper` and `pmbot replay` serve a dashboard at http://localhost:8050 (opens automatically):
+equity curve, P&L, every market's live bid/ask with a price sparkline, positions, working
+orders, risk-limit usage, rejections by rule, and an activity feed of signals, orders, fills,
+risk decisions, reconnects and kill-switch events. The feed is built from the bot's own
+structured log records, so the UI and the logs can never disagree.
+
+The **Kill switch** button halts trading and cancels working orders; **Resume** restarts it
+(the daily-loss baseline is rebased, since the operator has acknowledged the loss). The
+server binds to localhost only, because its control endpoints have no authentication.
+
+`pmbot replay` runs a simulation scenario in real time (`--speed` steps per second,
+`--scenario all --loop` to cycle through every scenario). At the end it re-runs the same
+seed through the batch simulator and shows whether the fingerprints match.
 
 With Docker:
 
 ```bash
 docker compose run --rm test       # tests
 docker compose run --rm simulate   # reproducible simulation report in ./reports
-docker compose up paper            # paper trading on live data, logs in ./logs
+docker compose up paper            # paper trading on live data, dashboard on http://localhost:8050
 ```
 
 Reading market data needs no API key. Polymarket restricts trading in some
@@ -107,6 +126,11 @@ are logged with a machine-readable reason and counted in reports.
 - **Self-healing data.** WebSocket reconnects with jittered exponential
   backoff; the server re-sends full snapshots on resubscribe. `PONG` confirms
   the feed is alive, so quiet markets don't look stale.
+- **Book integrity.** After every update the local top of book is checked
+  against the server-reported best bid/ask. Stale levels (seen on live data when
+  an order matches through the complementary outcome) are trimmed on the spot;
+  anything else triggers a REST resnapshot. Updates for the complementary outcome
+  are filtered out.
 - **Graceful shutdown.** SIGINT/SIGTERM cancel all working orders and write a
   session report to `reports/`.
 - **Structured logs.** JSON lines in `logs/pmbot.jsonl` (readable console

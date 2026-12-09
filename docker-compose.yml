@@ -2,7 +2,9 @@ services:
   # Paper trading on live Polymarket data (no real orders). `docker compose up paper`
   paper:
     build: .
-    command: ["--config", "config/config.example.yaml", "paper"]
+    command: ["--config", "config/demo.yaml", "paper", "--host", "0.0.0.0", "--no-browser"]
+    ports:
+      - "127.0.0.1:8050:8050"   # dashboard, reachable from this machine only
     env_file: [{ path: .env, required: false }]
     environment:
       PMBOT_MODE: paper

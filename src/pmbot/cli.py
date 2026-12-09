@@ -50,11 +50,30 @@ def _cmd_book(args, cfg) -> int:
     return 0
 
 
+def _open_browser(port: int) -> None:
+    import threading
+    import webbrowser
+    threading.Timer(1.5, lambda: webbrowser.open(f"http://localhost:{port}")).start()
+
+
 def _cmd_paper(args, cfg) -> int:
     from pmbot.app import run_paper
     if args.tokens:
         cfg.trading.token_ids = args.tokens
-    asyncio.run(run_paper(cfg, minutes=args.minutes))
+    port = None if args.no_ui else args.port
+    if port and not args.no_browser:
+        _open_browser(port)
+    asyncio.run(run_paper(cfg, minutes=args.minutes, ui_port=port, ui_host=args.host))
+    return 0
+
+
+def _cmd_replay(args, cfg) -> int:
+    from pmbot.ui.replay import run_replay
+    for h in logging.getLogger().handlers:   # dashboard shows the events; keep the console quiet
+        h.setLevel(logging.WARNING)
+    if not args.no_browser:
+        _open_browser(args.port)
+    asyncio.run(run_replay(cfg, args.scenario, args.seed, args.speed, args.host, args.port, args.loop))
     return 0
 
 
@@ -95,6 +114,19 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("paper", help="paper trade on live Polymarket data (no real orders)")
     p.add_argument("--minutes", type=float, help="stop after N minutes (default: run until Ctrl+C)")
     p.add_argument("--tokens", nargs="*", help="token IDs to trade (default: auto-discover)")
+    p.add_argument("--port", type=int, default=8050, help="dashboard port (default 8050)")
+    p.add_argument("--host", default="127.0.0.1", help="dashboard bind address (default localhost only)")
+    p.add_argument("--no-ui", action="store_true", help="run without the web dashboard")
+    p.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
+
+    p = sub.add_parser("replay", help="watch a stress scenario play out live in the dashboard")
+    p.add_argument("--scenario", default="crash", help="scenario name or 'all' (default: crash)")
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--speed", type=float, default=8.0, help="simulation steps per second")
+    p.add_argument("--loop", action="store_true", help="repeat forever")
+    p.add_argument("--port", type=int, default=8050)
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--no-browser", action="store_true")
 
     p = sub.add_parser("simulate", help="run seeded stress scenarios and write a report")
     p.add_argument("--seed", type=int, default=42)
@@ -104,7 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
     setup_logging(cfg.log_level, cfg.log_file, console_json=args.json_logs)
-    handlers = {"markets": _cmd_markets, "book": _cmd_book, "paper": _cmd_paper, "simulate": _cmd_simulate}
+    handlers = {"markets": _cmd_markets, "book": _cmd_book, "paper": _cmd_paper,
+                "simulate": _cmd_simulate, "replay": _cmd_replay}
     return handlers[args.cmd](args, cfg)
 
 

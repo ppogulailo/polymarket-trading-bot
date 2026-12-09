@@ -12,6 +12,7 @@ dependencies = [
     "httpx>=0.27",
     "websockets>=12",
     "pyyaml>=6",
+    "aiohttp>=3.9",
 ]
 
 [project.optional-dependencies]
@@ -22,6 +23,9 @@ pmbot = "pmbot.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+pmbot = ["ui/static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

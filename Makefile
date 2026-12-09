@@ -1,4 +1,4 @@
-.PHONY: install test simulate markets paper docker-test docker-paper
+.PHONY: install test simulate markets paper replay docker-test docker-paper
 
 install:
 	python -m pip install -e ".[dev]"
@@ -13,7 +13,10 @@ markets:
 	pmbot markets --limit 10
 
 paper:
-	pmbot --config config/config.example.yaml paper --minutes 30
+	pmbot --config config/demo.yaml paper
+
+replay:
+	pmbot replay --scenario all --loop
 
 docker-test:
 	docker compose run --rm test

@@ -36,7 +36,7 @@ class MarketFeedHandler:
         self.tracked = tracked  # None = track everything we have a snapshot for
         self.stats = {"book": 0, "price_change": 0, "tick_size_change": 0,
                       "last_trade_price": 0, "unknown": 0, "missing_snapshot": 0,
-                      "other_outcome": 0, "desync": 0}
+                      "other_outcome": 0, "trimmed": 0, "desync": 0}
         self.needs_resync: set[str] = set()
         self.last_trade: dict[str, float] = {}
 
@@ -70,6 +70,7 @@ class MarketFeedHandler:
         elif etype == "price_change":
             # Current schema: a list under `price_changes`, each with its own asset_id.
             changes = event.get("price_changes") or event.get("changes") or []
+            last_change: dict[str, dict] = {}
             for ch in changes:
                 token = str(ch.get("asset_id") or event.get("asset_id") or "")
                 if self.tracked is not None and token not in self.tracked:
@@ -83,6 +84,9 @@ class MarketFeedHandler:
                     self.needs_resync.add(token)
                     continue
                 touched.add(token)
+                last_change[token] = ch
+            # best_bid/best_ask describe the book after the whole event: verify once per token
+            for token, ch in last_change.items():
                 self._verify_top(token, ch)
         elif etype == "tick_size_change":
             token = str(event.get("asset_id", ""))
@@ -103,19 +107,35 @@ class MarketFeedHandler:
 
 
     def _verify_top(self, token: str, ch: dict[str, Any]) -> None:
-        """The server reports the best bid/ask after each change: if our local book
-        disagrees, we missed an update, so flag the token for a REST resnapshot."""
+        """The server reports the best bid/ask after each change and that is authoritative.
+
+        Observed on live data: when an order is matched against the complementary outcome,
+        a stale level can survive locally without an explicit size-0 update. Levels better
+        than the server's top are therefore trimmed on the spot; only if the books still
+        disagree is the token flagged for a full REST resnapshot.
+        """
         book = self.store.get(token)
         try:
             srv_bid = float(ch["best_bid"]) if ch.get("best_bid") not in (None, "", "0") else None
             srv_ask = float(ch["best_ask"]) if ch.get("best_ask") not in (None, "", "0") else None
         except (TypeError, ValueError):
             return
-        mismatch = ((srv_bid is not None and (book.best_bid is None or abs(book.best_bid - srv_bid) > 1e-9))
+
+        def mismatch() -> bool:
+            return ((srv_bid is not None and (book.best_bid is None or abs(book.best_bid - srv_bid) > 1e-9))
                     or (srv_ask is not None and (book.best_ask is None or abs(book.best_ask - srv_ask) > 1e-9)))
-        if mismatch:
+
+        if not mismatch():
+            return
+        if srv_bid is not None:
+            book.bids = [l for l in book.bids if l.price <= srv_bid + 1e-9]
+        if srv_ask is not None:
+            book.asks = [l for l in book.asks if l.price >= srv_ask - 1e-9]
+        if mismatch():
             self.stats["desync"] += 1
             self.needs_resync.add(token)
+        else:
+            self.stats["trimmed"] += 1
 
 
 class MarketWebSocket:

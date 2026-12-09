@@ -46,7 +46,8 @@ async def resolve_tokens(cfg: Config, gamma: GammaClient) -> dict[str, str]:
 
 async def run_paper(cfg: Config, minutes: float | None = None,
                     gamma: GammaClient | None = None, rest: ClobRestClient | None = None,
-                    stop: asyncio.Event | None = None) -> dict:
+                    stop: asyncio.Event | None = None, ui_port: int | None = None,
+                    ui_host: str = "127.0.0.1") -> dict:
     if cfg.trading.mode == "live":
         LiveExchange(cfg)  # raises: live trading is gated behind explicit approval
     exchange = PaperExchange(fee_rate=cfg.trading.fee_rate)
@@ -86,6 +87,22 @@ async def run_paper(cfg: Config, minutes: float | None = None,
         except NotImplementedError:  # Windows
             pass
 
+    dash = ui_runner = None
+    if ui_port:
+        from pmbot.ui.server import start_dashboard
+        from pmbot.ui.state import Dashboard
+
+        def feed_state() -> dict:
+            msgs = sum(v for k, v in handler.stats.items() if k in ("book", "price_change", "last_trade_price"))
+            live = ws.connected.is_set()
+            return {"connected": live, "reconnects": ws.reconnects, "desync": handler.stats["desync"],
+                    "label": f"Polymarket WS {'live' if live else 'DOWN'} · {msgs} updates"
+                             + (f" · {ws.reconnects} reconnects" if ws.reconnects else "")}
+
+        dash = Dashboard(engine, labels, cfg.risk, "PAPER · LIVE POLYMARKET DATA", feed_state)
+        dash.attach()
+        ui_runner = await start_dashboard(dash, ui_host, ui_port)
+
     ws_task = asyncio.create_task(ws.run())
     deadline = time.time() + minutes * 60 if minutes else None
     kill_file = Path(cfg.trading.kill_switch_file)
@@ -116,6 +133,8 @@ async def run_paper(cfg: Config, minutes: float | None = None,
                 if (book := store.get(token)) is not None:
                     # copy: the store mutates books in place, the paper exchange needs snapshots
                     await engine.on_book(clone_book(book), time.time())
+            if dash is not None and (not dash.equity or time.time() - dash.equity[-1][0] >= 1):
+                dash.sample()
             if time.time() - last_status > 30:
                 last_status = time.time()
                 _log_status(engine, handler, ws)
@@ -130,6 +149,9 @@ async def run_paper(cfg: Config, minutes: float | None = None,
         await asyncio.gather(ws_task, return_exceptions=True)
         await gamma.aclose()
         await rest.aclose()
+        if ui_runner is not None:
+            dash.detach()
+            await ui_runner.cleanup()
 
     summary = engine.status() | {"feed": dict(handler.stats), "ws_reconnects": ws.reconnects,
                                  "markets": labels}

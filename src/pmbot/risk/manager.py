@@ -68,7 +68,7 @@ class RiskManager:
             key = decision.reason.split(" ")[0]
             self.rejections[key] = self.rejections.get(key, 0) + 1
             log.info("risk_reject", extra={"client_order_id": req.client_order_id,
-                                           "reason": decision.reason})
+                                           "token_id": req.token_id, "reason": decision.reason})
         return decision
 
     def _check(self, req: OrderRequest, book: OrderBook | None, portfolio: Portfolio,

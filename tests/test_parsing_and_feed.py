@@ -108,5 +108,16 @@ def test_other_outcome_ignored_and_desync_detected():
     assert h.stats["other_outcome"] == 1 and h.stats["desync"] == 0 and not h.needs_resync
     h.handle_raw(json.dumps({"event_type": "price_change", "price_changes": [
         {"asset_id": "111", "price": "0.30", "size": "3", "side": "BUY",
-         "best_bid": "0.47", "best_ask": "0.55"}]}))                               # server says 0.47
+         "best_bid": "0.47", "best_ask": "0.55"}]}))                               # 0.47 unknown locally
     assert h.stats["desync"] == 1 and h.needs_resync == {"111"}
+
+
+def test_stale_level_better_than_server_top_is_trimmed():
+    store = BookStore()
+    h = MarketFeedHandler(store, tracked={"111"})
+    h.handle_raw(json.dumps(dict(REST_BOOK, event_type="book")))   # bids 0.45/0.42/0.40, asks 0.55/0.60
+    # server says best bid is now 0.42: our 0.45 level is stale (removed via the other outcome)
+    h.handle_raw(json.dumps({"event_type": "price_change", "price_changes": [
+        {"asset_id": "111", "price": "0.40", "size": "11", "side": "BUY", "best_bid": "0.42", "best_ask": "0.55"}]}))
+    b = store.get("111")
+    assert b.best_bid == 0.42 and h.stats["trimmed"] == 1 and h.stats["desync"] == 0 and not h.needs_resync

@@ -187,6 +187,15 @@ class TradingEngine:
             log.error("trading_halted", extra={"reason": self.risk.kill_switch_reason,
                                                "portfolio": self.portfolio.snapshot(self.marks)})
 
+    def resume(self) -> None:
+        """Operator reset after a halt. The daily-loss baseline is rebased to current
+        equity (the operator has acknowledged the loss); otherwise it would re-trip instantly."""
+        if not self.risk.halted:
+            return
+        self.portfolio.starting_equity = self.portfolio.equity(self.marks)
+        self.risk.reset_kill_switch()
+        self._halt_handled = False
+
     def status(self) -> dict:
         return {
             "halted": self.risk.halted,
