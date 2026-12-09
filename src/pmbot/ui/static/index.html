@@ -6,9 +6,9 @@
 <title>pmbot · dashboard</title>
 <style>
   :root {
-    --bg: #0b0e13; --panel: #12161d; --panel2: #171c25; --line: #232a36;
-    --text: #e6e9ef; --muted: #8a93a3; --dim: #5d6676;
-    --green: #2fd17a; --red: #ff5d5d; --amber: #ffb547; --blue: #5aa9ff; --violet: #a88bff;
+    --bg: #f5f6f8; --panel: #ffffff; --panel2: #f1f3f6; --line: #e3e6eb;
+    --text: #141a23; --muted: #5b6472; --dim: #8b93a1;
+    --green: #0f9d58; --red: #d93025; --amber: #b86e00; --blue: #2563eb; --violet: #7c3aed;
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
   }
   * { box-sizing: border-box; }
@@ -21,19 +21,19 @@
   .pill { font: 600 12px var(--mono); padding: 5px 10px; border-radius: 999px; background: var(--panel2);
           border: 1px solid var(--line); color: var(--muted); display: inline-flex; gap: 7px; align-items: center; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
-  .ok .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
-  .bad { color: #fff; background: rgba(255,93,93,.15); border-color: rgba(255,93,93,.5); }
-  .bad .dot { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .ok .dot { background: var(--green); box-shadow: 0 0 6px rgba(15,157,88,.5); }
+  .bad { color: var(--red); background: #fdecea; border-color: #f5c2bd; }
+  .bad .dot { background: var(--red); }
   .spacer { flex: 1; }
   button { font: 600 13px inherit; border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 1px solid; }
-  .kill { background: rgba(255,93,93,.12); color: var(--red); border-color: rgba(255,93,93,.55); }
-  .kill:hover { background: rgba(255,93,93,.25); }
-  .resume { background: rgba(47,209,122,.12); color: var(--green); border-color: rgba(47,209,122,.5); }
+  .kill { background: #fff; color: var(--red); border-color: #f5c2bd; }
+  .kill:hover { background: #fdecea; }
+  .resume { background: #e8f5ee; color: var(--green); border-color: #b7e1c8; }
   .halt-banner { display: none; margin-bottom: 14px; padding: 12px 16px; border-radius: 10px;
-                 background: rgba(255,93,93,.1); border: 1px solid rgba(255,93,93,.45); color: #ffd0d0; }
+                 background: #fdecea; border: 1px solid #f5c2bd; color: #8c1d18; }
   .grid { display: grid; gap: 14px; }
   .kpis { grid-template-columns: repeat(6, 1fr); margin-bottom: 14px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
   .kpi .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
   .kpi .value { font: 600 24px var(--mono); margin-top: 4px; }
   .kpi .sub { color: var(--dim); font: 12px var(--mono); }
@@ -58,7 +58,7 @@
   .bid { color: var(--green); } .ask { color: var(--red); }
   .row3 { grid-template-columns: 3fr 2fr; }
   .feed { height: 360px; overflow-y: auto; font: 12.5px var(--mono); }
-  .ev { display: grid; grid-template-columns: 64px 74px 1fr; gap: 8px; padding: 5px 2px; border-bottom: 1px solid #1a1f29; }
+  .ev { display: grid; grid-template-columns: 64px 74px 1fr; gap: 8px; padding: 5px 2px; border-bottom: 1px solid var(--panel2); }
   .ev .t { color: var(--dim); }
   .ev .k { font-weight: 700; text-transform: uppercase; font-size: 11px; padding-top: 1px; }
   .ev .m { color: var(--muted); display: block; font-size: 11.5px; }
@@ -145,25 +145,25 @@ function setupCanvas(c) {
 
 function drawEquity(points, start) {
   const [ctx, w, h] = setupCanvas($("eqChart"));
-  if (points.length < 2) { ctx.fillStyle = "#5d6676"; ctx.font = "13px sans-serif"; ctx.fillText("Collecting data…", 12, 24); return; }
+  if (points.length < 2) { ctx.fillStyle = "#8b93a1"; ctx.font = "13px sans-serif"; ctx.fillText("Collecting data…", 12, 24); return; }
   let lo = Math.min(start, ...points), hi = Math.max(start, ...points);
   const pad = Math.max((hi - lo) * 0.15, 0.5); lo -= pad; hi += pad;
   const x = (i) => 56 + (i / (points.length - 1)) * (w - 66), y = (v) => 10 + (1 - (v - lo) / (hi - lo)) * (h - 30);
-  ctx.strokeStyle = "#232a36"; ctx.fillStyle = "#5d6676"; ctx.font = "11px ui-monospace, monospace";
+  ctx.strokeStyle = "#e3e6eb"; ctx.fillStyle = "#8b93a1"; ctx.font = "11px ui-monospace, monospace";
   for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3; ctx.beginPath(); ctx.moveTo(56, y(v)); ctx.lineTo(w, y(v)); ctx.stroke(); ctx.fillText(v.toFixed(hi - lo < 10 ? 2 : 0), 2, y(v) + 4); }
-  ctx.setLineDash([4, 4]); ctx.strokeStyle = "#5d6676"; ctx.beginPath(); ctx.moveTo(56, y(start)); ctx.lineTo(w, y(start)); ctx.stroke(); ctx.setLineDash([]);
-  const up = points[points.length - 1] >= start, col = up ? "#2fd17a" : "#ff5d5d";
-  const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, up ? "rgba(47,209,122,.25)" : "rgba(255,93,93,.25)"); g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = "#b8bec8"; ctx.beginPath(); ctx.moveTo(56, y(start)); ctx.lineTo(w, y(start)); ctx.stroke(); ctx.setLineDash([]);
+  const up = points[points.length - 1] >= start, col = up ? "#0f9d58" : "#d93025";
+  const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, up ? "rgba(15,157,88,.18)" : "rgba(217,48,37,.16)"); g.addColorStop(1, "rgba(255,255,255,0)");
   ctx.beginPath(); points.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
   ctx.lineTo(x(points.length - 1), h - 20); ctx.lineTo(x(0), h - 20); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
   ctx.beginPath(); points.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1;
 }
 
 function spark(hist) {
-  if (!hist || hist.length < 2) return '<span style="color:#5d6676">–</span>';
+  if (!hist || hist.length < 2) return '<span style="color:#8b93a1">–</span>';
   const w = 120, h = 28, lo = Math.min(...hist), hi = Math.max(...hist), r = (hi - lo) || 1;
   const pts = hist.map((v, i) => `${(i / (hist.length - 1) * w).toFixed(1)},${(h - 3 - (v - lo) / r * (h - 6)).toFixed(1)}`).join(" ");
-  const col = hist[hist.length - 1] >= hist[0] ? "#2fd17a" : "#ff5d5d";
+  const col = hist[hist.length - 1] > hist[0] ? "#0f9d58" : hist[hist.length - 1] < hist[0] ? "#d93025" : "#8b93a1";
   return `<svg width="${w}" height="${h}"><polyline fill="none" stroke="${col}" stroke-width="1.5" points="${pts}"/></svg>`;
 }
 
