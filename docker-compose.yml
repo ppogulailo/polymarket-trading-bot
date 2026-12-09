@@ -1,0 +1,27 @@
+services:
+  # Paper trading on live Polymarket data (no real orders). `docker compose up paper`
+  paper:
+    build: .
+    command: ["--config", "config/config.example.yaml", "paper"]
+    env_file: [{ path: .env, required: false }]
+    environment:
+      PMBOT_MODE: paper
+    volumes:
+      - ./logs:/app/logs
+      - ./reports:/app/reports
+    restart: unless-stopped
+    stop_grace_period: 20s   # lets the bot cancel working orders on shutdown
+
+  # Reproducible stress-test simulation. `docker compose run --rm simulate`
+  simulate:
+    build: .
+    command: ["simulate", "--seed", "42"]
+    volumes:
+      - ./reports:/app/reports
+    profiles: ["tools"]
+
+  # Full test suite. `docker compose run --rm test`
+  test:
+    build: .
+    entrypoint: ["python", "-m", "pytest", "-q"]
+    profiles: ["tools"]
