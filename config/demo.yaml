@@ -1,0 +1,21 @@
+# Demo profile: same risk limits, a more sensitive placeholder strategy so a short
+# paper-trading session on live data shows signals, risk decisions and fills.
+log_level: INFO
+log_file: logs/pmbot.jsonl
+trading:
+  mode: paper
+  starting_cash: 1000.0
+  auto_discover_markets: 4
+  order_ttl_seconds: 45
+strategy:
+  name: mean_reversion
+  params:
+    ema_alpha: 0.3
+    entry_threshold: 0.004
+    take_profit: 0.006
+    stop_loss: 0.02
+    order_size: 20
+    max_position: 60
+    warmup: 8
+    cooldown_seconds: 10
+    aggressive: true

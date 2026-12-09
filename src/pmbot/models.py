@@ -147,3 +147,12 @@ class Market:
     end_date: str | None
     active: bool
     accepting_orders: bool
+    volume_24h: float = 0.0
+    best_bid: float | None = None
+    best_ask: float | None = None
+
+    @property
+    def mid(self) -> float | None:
+        if self.best_bid is None or self.best_ask is None:
+            return None
+        return (self.best_bid + self.best_ask) / 2

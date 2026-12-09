@@ -16,7 +16,8 @@ from pmbot.data.clients import ClobRestClient, GammaClient
 TOKEN = "111"
 GAMMA = [{"conditionId": "0xabc", "question": "Test market?", "slug": "t", "outcomes": "[\"Yes\",\"No\"]",
           "clobTokenIds": f"[\"{TOKEN}\",\"222\"]", "liquidityNum": 5000, "volumeNum": 1,
-          "active": True, "closed": False, "acceptingOrders": True}]
+          "active": True, "closed": False, "acceptingOrders": True,
+          "volume24hr": 1000, "bestBid": 0.49, "bestAsk": 0.51}]
 
 
 def book(bid, ask):

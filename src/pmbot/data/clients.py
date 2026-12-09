@@ -35,12 +35,12 @@ class GammaClient:
         self.cfg = cfg
         self._client = client or httpx.AsyncClient(base_url=cfg.gamma_url, timeout=cfg.request_timeout)
 
-    async def list_markets(self, limit: int = 20) -> list[Market]:
+    async def list_markets(self, limit: int = 20, order: str = "liquidityNum") -> list[Market]:
         async def call():
             resp = await self._client.get(
                 "/markets",
                 params={"active": "true", "closed": "false", "limit": limit,
-                        "order": "liquidityNum", "ascending": "false"},
+                        "order": order, "ascending": "false"},
             )
             _check(resp)
             return resp.json()
@@ -48,7 +48,8 @@ class GammaClient:
         raw = await retry_async(call, attempts=self.cfg.max_retries, retry_on=RETRYABLE, op="gamma.markets")
         markets = [parse_market(m) for m in raw]
         tradable = [m for m in markets if m.active and m.accepting_orders and len(m.token_ids) == 2]
-        return sorted(tradable, key=lambda m: m.liquidity, reverse=True)
+        key = (lambda m: m.volume_24h) if order == "volume24hr" else (lambda m: m.liquidity)
+        return sorted(tradable, key=key, reverse=True)
 
     async def aclose(self) -> None:
         await self._client.aclose()

@@ -29,11 +29,15 @@ UpdateCallback = Callable[[str], None]
 class MarketFeedHandler:
     """Pure message handler (no I/O) so it can be unit-tested with recorded messages."""
 
-    def __init__(self, store: BookStore, on_update: UpdateCallback | None = None):
+    def __init__(self, store: BookStore, on_update: UpdateCallback | None = None,
+                 tracked: set[str] | None = None):
         self.store = store
         self.on_update = on_update
+        self.tracked = tracked  # None = track everything we have a snapshot for
         self.stats = {"book": 0, "price_change": 0, "tick_size_change": 0,
-                      "last_trade_price": 0, "unknown": 0, "missing_snapshot": 0}
+                      "last_trade_price": 0, "unknown": 0, "missing_snapshot": 0,
+                      "other_outcome": 0, "desync": 0}
+        self.needs_resync: set[str] = set()
         self.last_trade: dict[str, float] = {}
 
     def handle_raw(self, raw: str) -> None:
@@ -68,12 +72,18 @@ class MarketFeedHandler:
             changes = event.get("price_changes") or event.get("changes") or []
             for ch in changes:
                 token = str(ch.get("asset_id") or event.get("asset_id") or "")
+                if self.tracked is not None and token not in self.tracked:
+                    # A binary market's events also carry the complementary outcome's book.
+                    self.stats["other_outcome"] += 1
+                    continue
                 ok = self.store.apply_level_update(
                     token, str(ch.get("side", "")), float(ch["price"]), float(ch["size"]), now)
-                if ok:
-                    touched.add(token)
-                else:
+                if not ok:
                     self.stats["missing_snapshot"] += 1
+                    self.needs_resync.add(token)
+                    continue
+                touched.add(token)
+                self._verify_top(token, ch)
         elif etype == "tick_size_change":
             token = str(event.get("asset_id", ""))
             self.store.set_tick_size(token, float(event.get("new_tick_size", 0.01)))
@@ -90,6 +100,22 @@ class MarketFeedHandler:
         if self.on_update:
             for token in touched:
                 self.on_update(token)
+
+
+    def _verify_top(self, token: str, ch: dict[str, Any]) -> None:
+        """The server reports the best bid/ask after each change: if our local book
+        disagrees, we missed an update, so flag the token for a REST resnapshot."""
+        book = self.store.get(token)
+        try:
+            srv_bid = float(ch["best_bid"]) if ch.get("best_bid") not in (None, "", "0") else None
+            srv_ask = float(ch["best_ask"]) if ch.get("best_ask") not in (None, "", "0") else None
+        except (TypeError, ValueError):
+            return
+        mismatch = ((srv_bid is not None and (book.best_bid is None or abs(book.best_bid - srv_bid) > 1e-9))
+                    or (srv_ask is not None and (book.best_ask is None or abs(book.best_ask - srv_ask) > 1e-9)))
+        if mismatch:
+            self.stats["desync"] += 1
+            self.needs_resync.add(token)
 
 
 class MarketWebSocket:

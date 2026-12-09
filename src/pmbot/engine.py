@@ -102,6 +102,8 @@ class TradingEngine:
 
     async def submit(self, signal: Signal, now: float) -> Order | None:
         self.stats.signals += 1
+        log.info("signal", extra={"token_id": signal.token_id[:12], "side": signal.side.value,
+                                  "price": signal.price, "size": signal.size, "reason": signal.reason})
         req = OrderRequest(
             client_order_id=f"{self.run_id}-{self.strategy.name}-{next(self._seq):06d}",
             token_id=signal.token_id, side=signal.side,

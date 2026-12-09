@@ -45,6 +45,9 @@ def parse_market(raw: dict[str, Any]) -> Market:
         end_date=raw.get("endDate"),
         active=bool(raw.get("active")) and not bool(raw.get("closed")),
         accepting_orders=bool(raw.get("acceptingOrders", raw.get("enableOrderBook", False))),
+        volume_24h=_as_float(raw.get("volume24hr")),
+        best_bid=_as_float(raw["bestBid"]) if raw.get("bestBid") is not None else None,
+        best_ask=_as_float(raw["bestAsk"]) if raw.get("bestAsk") is not None else None,
     )
 
 

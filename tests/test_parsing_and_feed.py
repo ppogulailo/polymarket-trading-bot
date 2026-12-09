@@ -94,3 +94,19 @@ def test_tick_size_change():
     h.handle_raw(json.dumps({"event_type": "tick_size_change", "asset_id": "111",
                              "old_tick_size": "0.01", "new_tick_size": "0.001"}))
     assert store.get("111").tick_size == 0.001
+
+
+def test_other_outcome_ignored_and_desync_detected():
+    store = BookStore()
+    h = MarketFeedHandler(store, tracked={"111"})
+    h.handle_raw(json.dumps(dict(REST_BOOK, event_type="book")))
+    h.handle_raw(json.dumps({"event_type": "price_change", "price_changes": [
+        {"asset_id": "222", "price": "0.5", "size": "1", "side": "BUY"},          # complementary token
+        {"asset_id": "111", "price": "0.41", "size": "3", "side": "BUY",
+         "best_bid": "0.45", "best_ask": "0.55"},                                  # consistent
+    ]}))
+    assert h.stats["other_outcome"] == 1 and h.stats["desync"] == 0 and not h.needs_resync
+    h.handle_raw(json.dumps({"event_type": "price_change", "price_changes": [
+        {"asset_id": "111", "price": "0.30", "size": "3", "side": "BUY",
+         "best_bid": "0.47", "best_ask": "0.55"}]}))                               # server says 0.47
+    assert h.stats["desync"] == 1 and h.needs_resync == {"111"}

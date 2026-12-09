@@ -30,10 +30,16 @@ async def resolve_tokens(cfg: Config, gamma: GammaClient) -> dict[str, str]:
     """Return {token_id: human label}. Explicit token IDs win; otherwise pick liquid markets."""
     if cfg.trading.token_ids:
         return {t: t[:12] + "…" for t in cfg.trading.token_ids}
-    markets = await gamma.list_markets(limit=50)
-    chosen = markets[: cfg.trading.auto_discover_markets]
+    # Most actively traded markets whose price is not near-resolved and whose book is tight:
+    # that is where a strategy can actually trade (long shots at 0.01 cannot be bought by the
+    # risk rules and barely move).
+    markets = await gamma.list_markets(limit=100, order="volume24hr")
+    lo, hi = cfg.risk.min_price + 0.08, cfg.risk.max_price - 0.08
+    chosen = [m for m in markets
+              if m.mid is not None and lo <= m.mid <= hi and (m.best_ask - m.best_bid) <= 0.03]
+    chosen = chosen[: cfg.trading.auto_discover_markets]
     if not chosen:
-        raise RuntimeError("No active markets with an order book found")
+        raise RuntimeError("No active markets with a tight book in a tradable price range found")
     # Trade the first outcome (usually "Yes") of each market.
     return {m.token_ids[0]: f"{m.question[:60]} [{m.outcomes[0] if m.outcomes else '?'}]" for m in chosen}
 
@@ -62,7 +68,7 @@ async def run_paper(cfg: Config, minutes: float | None = None,
             pending.add(token)
             queue.put_nowait(token)
 
-    handler = MarketFeedHandler(store, on_update)
+    handler = MarketFeedHandler(store, on_update, tracked=set(labels))
     ws = MarketWebSocket(cfg.api.ws_url, list(labels), handler, cfg.api.ws_ping_interval)
 
     portfolio = Portfolio(cash=cfg.trading.starting_cash)
@@ -98,6 +104,14 @@ async def run_paper(cfg: Config, minutes: float | None = None,
                 tokens = [token]
             except asyncio.TimeoutError:
                 tokens = list(labels)   # periodic re-evaluation: TTLs, staleness, P&L
+            for token in list(handler.needs_resync):     # self-heal a desynced local book
+                handler.needs_resync.discard(token)
+                try:
+                    store.apply_snapshot(await rest.get_book(token))
+                    log.warning("book_resynced", extra={"token_id": token[:12]})
+                except Exception as exc:  # noqa: BLE001 - keep trading loop alive
+                    handler.needs_resync.add(token)
+                    log.error("book_resync_failed", extra={"token_id": token[:12], "error": repr(exc)})
             for token in tokens:
                 if (book := store.get(token)) is not None:
                     # copy: the store mutates books in place, the paper exchange needs snapshots
@@ -105,6 +119,10 @@ async def run_paper(cfg: Config, minutes: float | None = None,
             if time.time() - last_status > 30:
                 last_status = time.time()
                 _log_status(engine, handler, ws)
+                for token, label in labels.items():
+                    if (b := store.get(token)) is not None and b.mid is not None:
+                        log.info("market", extra={"market": label[:45], "bid": b.best_bid, "ask": b.best_ask,
+                                                  "mid": round(b.mid, 4), "position": portfolio.qty(token)})
     finally:
         ws.stop()
         await engine.cancel_all(time.time())
