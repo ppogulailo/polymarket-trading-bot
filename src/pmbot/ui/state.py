@@ -15,27 +15,72 @@ from pmbot.config import RiskLimits
 from pmbot.engine import TradingEngine
 from pmbot.models import Side
 
-# log event name -> (UI kind, formatter)
-_EVENTS: dict[str, tuple[str, Callable[[dict], str]]] = {
-    "signal": ("signal", lambda e: f"{e.get('side')} {e.get('size')} @ {e.get('price')} · {e.get('reason', '')}"),
-    "order_placed": ("order", lambda e: f"order {e.get('side')} {e.get('size')} @ {e.get('price')}"
-                     + (f" (attempt {e['attempt']})" if e.get("attempt", 1) > 1 else "")),
-    "fill": ("fill", lambda e: f"FILL {e.get('side')} {e.get('size'):g} @ {e.get('price')}"),
-    "risk_reject": ("reject", lambda e: f"risk rejected: {e.get('reason')}"),
-    "order_rejected": ("reject", lambda e: f"exchange rejected: {e.get('error')}"),
-    "place_retry": ("warn", lambda e: f"retry #{e.get('attempt')}: {e.get('error')}"),
-    "order_reconciled": ("warn", lambda e: f"order reconciled after lost ack ({e.get('status')})"),
-    "order_place_failed": ("error", lambda e: "order placement failed after retries"),
-    "order_expired_cancelled": ("info", lambda e: "order expired, cancelled"),
-    "stale_book_skip": ("warn", lambda e: f"stale data ({e.get('age')}s): orders pulled, trading paused"),
-    "kill_switch_tripped": ("halt", lambda e: f"KILL SWITCH: {e.get('reason')}"),
-    "trading_halted": ("halt", lambda e: "trading halted, working orders cancelled"),
-    "kill_switch_reset": ("info", lambda e: "kill switch reset by operator"),
-    "ws_connected": ("feed", lambda e: f"WebSocket connected ({e.get('tokens')} markets)"),
-    "ws_disconnected": ("error", lambda e: f"WebSocket disconnected: {e.get('error')}"),
-    "ws_reconnecting": ("warn", lambda e: f"reconnecting in {e.get('in_seconds')}s"),
-    "book_resynced": ("warn", lambda e: "order book resynced from REST"),
-    "scenario": ("info", lambda e: e.get("text", "")),
+REASONS = {
+    "kill_switch": "trading is stopped",
+    "duplicate_client_order_id": "duplicate order",
+    "no_book": "no market data yet",
+    "stale_book": "market data is stale",
+    "one_sided_book": "only one side of the book is quoted",
+    "spread_too_wide": "spread is too wide",
+    "insufficient_liquidity": "not enough liquidity",
+    "non_positive_order": "invalid order size or price",
+    "price_out_of_bounds": "price outside the allowed range",
+    "price_not_on_tick": "price not on the market's tick",
+    "price_collar": "price too far from the market",
+    "below_min_order_size": "order below the market minimum",
+    "max_order_size": "order size limit",
+    "max_order_notional": "order value limit",
+    "max_open_orders": "too many open orders",
+    "rate_limit": "too many orders per minute",
+    "insufficient_position": "not enough shares to sell",
+    "insufficient_cash": "not enough cash",
+    "max_position_per_token": "position limit per market",
+    "max_total_exposure": "total exposure limit",
+}
+
+
+def humanize_reason(reason: str | None) -> str:
+    key = (reason or "").split(" ")[0]
+    return REASONS.get(key, key.replace("_", " "))
+
+
+def _verb(side: str | None, past: bool = False) -> str:
+    if side == "BUY":
+        return "Bought" if past else "buy"
+    return "Sold" if past else "sell"
+
+
+def _n(v) -> str:
+    try:
+        return f"{float(v):g}"
+    except (TypeError, ValueError):
+        return str(v)
+
+
+# log event name -> (UI kind, headline, detail)
+_EVENTS: dict[str, tuple[str, Callable[[dict], str], Callable[[dict], str]]] = {
+    "signal": ("signal", lambda e: f"Strategy wants to {_verb(e.get('side'))} {_n(e.get('size'))} at {_n(e.get('price'))}",
+               lambda e: e.get("reason", "")),
+    "order_placed": ("order", lambda e: f"Placed {_verb(e.get('side'))} order: {_n(e.get('size'))} at {_n(e.get('price'))}",
+                     lambda e: f"accepted on attempt {e['attempt']}" if e.get("attempt", 1) > 1 else ""),
+    "fill": ("fill", lambda e: f"{_verb(e.get('side'), True)} {_n(e.get('size'))} at {_n(e.get('price'))}", lambda e: ""),
+    "risk_reject": ("reject", lambda e: f"Blocked: {humanize_reason(e.get('reason'))}", lambda e: e.get("reason", "")),
+    "order_rejected": ("reject", lambda e: "Exchange refused the order", lambda e: str(e.get("error", ""))),
+    "place_retry": ("warn", lambda e: f"Order didn't go through, retrying (attempt {e.get('attempt')})",
+                    lambda e: str(e.get("error", ""))),
+    "order_reconciled": ("warn", lambda e: "Lost confirmation recovered from the exchange; no duplicate sent",
+                         lambda e: f"status {e.get('status')}"),
+    "order_place_failed": ("error", lambda e: "Order failed after all retries", lambda e: ""),
+    "order_expired_cancelled": ("info", lambda e: "Cancelled an order that rested too long", lambda e: ""),
+    "stale_book_skip": ("warn", lambda e: "Market data went stale: pulled orders and paused this market",
+                        lambda e: f"last update {e.get('age')}s ago"),
+    "kill_switch_tripped": ("halt", lambda e: "Trading stopped", lambda e: str(e.get("reason", ""))),
+    "trading_halted": ("halt", lambda e: "Open orders cancelled", lambda e: ""),
+    "kill_switch_reset": ("info", lambda e: "Trading resumed by operator", lambda e: ""),
+    "ws_connected": ("feed", lambda e: f"Connected to the live feed ({e.get('tokens')} markets)", lambda e: ""),
+    "ws_disconnected": ("error", lambda e: "Live feed disconnected", lambda e: str(e.get("error", ""))),
+    "ws_reconnecting": ("warn", lambda e: f"Reconnecting in {e.get('in_seconds')}s", lambda e: ""),
+    "book_resynced": ("warn", lambda e: "Order book reloaded after a mismatch with the exchange", lambda e: ""),
 }
 
 
@@ -69,8 +114,10 @@ class Dashboard:
                 return label
         return str(token)[:12]
 
-    def add_event(self, kind: str, text: str, market: str = "", ts: float | None = None) -> None:
-        self.events.appendleft({"ts": ts or time.time(), "kind": kind, "text": text, "market": market})
+    def add_event(self, kind: str, text: str, market: str = "", ts: float | None = None,
+                  detail: str = "") -> None:
+        self.events.appendleft({"ts": ts or time.time(), "kind": kind, "text": text,
+                                "detail": detail, "market": market})
 
     def sample(self) -> None:
         """Called about once a second (or per simulation step) to extend the charts."""
@@ -107,6 +154,7 @@ class Dashboard:
             "now": time.time(),
             "halted": eng.risk.halted,
             "halt_reason": eng.risk.kill_switch_reason,
+            "positions": sum(1 for p in pf.positions.values() if p.qty > 0),
             "feed": self.feed(),
             "kpis": {
                 "equity": round(equity, 2),
@@ -130,7 +178,8 @@ class Dashboard:
                 "open_orders": len(open_orders),
                 "max_open_orders": self.limits.max_open_orders,
                 "max_position": self.limits.max_position_per_token,
-                "rejections": dict(sorted(eng.risk.rejections.items(), key=lambda kv: -kv[1])),
+                "rejections": [{"rule": humanize_reason(k), "count": v}
+                               for k, v in sorted(eng.risk.rejections.items(), key=lambda kv: -kv[1])],
             },
             "markets": markets,
             "open_orders": [{
@@ -155,11 +204,12 @@ class _CaptureHandler(logging.Handler):
             return
         try:
             fields = vars(record)
-            kind, fmt = spec
+            kind, headline, detail = spec
             token = fields.get("token_id")
             if token is None and (cid := fields.get("client_order_id")):
                 order = self.dash.engine.orders.get(cid)
                 token = order.request.token_id if order else None
-            self.dash.add_event(kind, fmt(fields), self.dash.label_for(token), record.created)
+            self.dash.add_event(kind, headline(fields), self.dash.label_for(token), record.created,
+                                detail(fields))
         except Exception:  # noqa: BLE001 - the UI must never break trading
             pass

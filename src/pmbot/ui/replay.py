@@ -63,7 +63,7 @@ async def run_replay(cfg: Config, scenario_name: str, seed: int = 42, speed: flo
                                    sleep=_noop_sleep, run_id=f"sim{seed}")
             labels = {"SIM-A": "Synthetic market A (starts at 0.55)", "SIM-B": "Synthetic market B (starts at 0.40)"}
             dash = Dashboard(engine, labels, limits, f"SIMULATION · {name} · seed {seed}",
-                             lambda: {"connected": True, "label": "synthetic feed"})
+                             lambda: {"connected": True, "label": "Synthetic feed"})
             dash.extra = {"scenario": name, "description": scenario.description, "step": 0,
                           "steps": scenario.steps, "done": False}
             dash.attach()
@@ -71,7 +71,7 @@ async def run_replay(cfg: Config, scenario_name: str, seed: int = 42, speed: flo
                 runner = await start_dashboard(dash, host, port)
             else:
                 runner.app["dash_swap"](dash)
-            dash.add_event("info", f"Scenario '{name}' started: {scenario.description}")
+            dash.add_event("info", f"Scenario started: {name}", detail=scenario.description)
 
             for t in range(scenario.steps):
                 if stop.is_set():
@@ -90,12 +90,13 @@ async def run_replay(cfg: Config, scenario_name: str, seed: int = 42, speed: flo
                 mine = _fingerprint(exchange, engine)
                 same = mine == result.fingerprint
                 dash.extra.update(done=True, passed=result.all_passed and same,
-                                  summary=f"invariants {passed}/{len(result.invariants)} passed · "
-                                          f"fingerprint {mine} "
-                                          f"{'= batch run (deterministic)' if same else '!= batch run ' + result.fingerprint}")
+                                  summary=f"{passed} of {len(result.invariants)} safety checks passed. "
+                                          f"Fingerprint {mine} "
+                                          f"{'matches the batch run, so the result is reproducible.' if same else 'differs from the batch run ' + result.fingerprint + '.'}")
                 for inv in result.invariants:
-                    dash.add_event("info" if inv.passed else "error",
-                                   f"{'✔' if inv.passed else '✘'} {inv.name}: {inv.detail}")
+                    dash.add_event("check" if inv.passed else "error",
+                                   f"{'Passed' if inv.passed else 'Failed'}: {inv.name.replace('_', ' ')}",
+                                   detail=inv.detail)
                 await _wait(stop, 6 if (len(names) > 1 or loop_forever) else None)
             dash.detach()
         if not loop_forever:
